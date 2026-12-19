@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() { return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    match /admins/{uid} { allow read: if request.auth != null && request.auth.uid == uid; allow write: if false; }
+    match /courses/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow create: if request.auth != null && request.auth.uid == uid && request.resource.data.enr.size() == 0;
+      allow update: if request.auth != null && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enr','name','phone']);
+      allow delete: if isAdmin();
+    }
+    match /certs/{code} {
+      allow get: if true;
+      allow list: if request.auth != null && (isAdmin() || resource.data.uid == request.auth.uid);
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.enr[request.resource.data.courseId] >= get(/databases/$(database)/documents/courses/$(request.resource.data.courseId)).data.lessons;
+      allow delete: if isAdmin();
+    }
+    match /msgs/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['name','phone','mess','date']) && request.resource.data.mess.size() < 1000;
+      allow read, delete: if isAdmin();
+    }
+  }
+}
